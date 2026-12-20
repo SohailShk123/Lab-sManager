@@ -1,4 +1,4 @@
-// src/data/testCatalog.js
+// test catalog
 
 export const TEST_CATALOG = {
   // ===================== HAEMATOLOGY =====================
