@@ -3,13 +3,12 @@
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 const { contextBridge, ipcRenderer } = require("electron");
 
-
 const apiBridge = {
   saveBooking: (data) => ipcRenderer.invoke("save-booking", data),
   getBookings: () => ipcRenderer.invoke("get-bookings"),
   getTests: () => ipcRenderer.invoke("get-tests"),
   addTest: (data) => ipcRenderer.invoke("add-test", data),
-  updateTest: (data) => ipcRenderer.invoke('update-test', data),
+  updateTest: (data) => ipcRenderer.invoke("update-test", data),
   deleteTest: (id) => ipcRenderer.invoke("delete-test", id),
   saveReport: (data) => ipcRenderer.invoke("save-report", data),
   getReport: (patientId) => ipcRenderer.invoke("get-report", patientId),
@@ -21,10 +20,13 @@ const apiBridge = {
   getPatientHistory: (data) => ipcRenderer.invoke("get-patient-history", data),
   restoreFromCloud: () => ipcRenderer.invoke("restore-from-cloud"),
   importOldData: (rows) => ipcRenderer.invoke("import-old-data", rows),
-  getConfig: () => ipcRenderer.invoke('getConfig'),
-  saveConfig: (data) => ipcRenderer.invoke('saveConfig', data),
+  getConfig: () => ipcRenderer.invoke("getConfig"),
+  saveConfig: (data) => ipcRenderer.invoke("saveConfig", data),
   checkCloudBackupSize: () => ipcRenderer.invoke("check-cloud-backup-size"),
   restoreFromCloud: (limit) => ipcRenderer.invoke("restore-from-cloud", limit),
+  saveSignature: (base64Data) => ipcRenderer.invoke("save-signature", base64Data),
+  getSignature: () => ipcRenderer.invoke("get-signature"),
+  deleteSignature: () => ipcRenderer.invoke("delete-signature"),
 };
 
 // Dono names se expose karein

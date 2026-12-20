@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, net } from "electron";
 import path from "node:path";
+import fs from "node:fs/promises";
 import started from "electron-squirrel-startup";
 import os from "node:os";
 
@@ -97,55 +98,152 @@ async function syncLicenseWithCloud() {
 // ==========================================
 // 2. IPC HANDLERS (Frontend se baat karne ke liye)
 // ==========================================
-async function syncLocalDataToCloud() {
-  db.get("SELECT value FROM app_config WHERE key = 'lab_id'", async (err, row) => {
-    if (!row || !row.value) return;
-    const labId = row.value;
+// async function syncLocalDataToCloud() {
+//   db.get("SELECT value FROM app_config WHERE key = 'lab_id'", async (err, row) => {
+//     if (!row || !row.value) return;
+//     const labId = row.value;
 
-    // 1. Patients ka data nikalo
-    const getPatients = new Promise((resolve) => {
-      db.all("SELECT * FROM patients", [], (err, rows) => resolve(err ? [] : rows));
-    });
+//     // 1. Patients ka data nikalo
+//     const getPatients = new Promise((resolve) => {
+//       db.all("SELECT * FROM patients", [], (err, rows) => resolve(err ? [] : rows));
+//     });
 
-    // 2. Bookings ka data nikalo
-    const getBookings = new Promise((resolve) => {
-      db.all("SELECT * FROM bookings", [], (err, rows) => resolve(err ? [] : rows));
-    });
+//     // 2. Bookings ka data nikalo
+//     const getBookings = new Promise((resolve) => {
+//       db.all("SELECT * FROM bookings", [], (err, rows) => resolve(err ? [] : rows));
+//     });
 
-    const patients = await getPatients;
-    const bookings = await getBookings;
+//     const patients = await getPatients;
+//     const bookings = await getBookings;
 
-    if (patients.length === 0 && bookings.length === 0) return;
+//     if (patients.length === 0 && bookings.length === 0) return;
 
-    // 3. Dono tables ke data ko cloud ke format me set karo
-    const patientsPayload = patients.map((p) => ({
-      tableName: "patients",
-      localId: p.id,
-      recordData: p,
-    }));
+//     // 3. Dono tables ke data ko cloud ke format me set karo
+//     const patientsPayload = patients.map((p) => ({
+//       tableName: "patients",
+//       localId: p.id,
+//       recordData: p,
+//     }));
 
-    const bookingsPayload = bookings.map((b) => ({
-      tableName: "bookings",
-      localId: b.id,
-      recordData: b,
-    }));
+//     const bookingsPayload = bookings.map((b) => ({
+//       tableName: "bookings",
+//       localId: b.id,
+//       recordData: b,
+//     }));
 
-    // 4. Dono arrays ko ek sath jod do
-    const syncPayload = [...patientsPayload, ...bookingsPayload];
+//     // 4. Dono arrays ko ek sath jod do
+//     const syncPayload = [...patientsPayload, ...bookingsPayload];
 
-    // 5. Cloud par bhej do
-    try {
-      await fetch("https://lms-backend-lab-s.vercel.app/api/sync-data", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ labId: labId, records: syncPayload }),
+//     // 5. Cloud par bhej do
+//     try {
+//       await fetch("https://lms-backend-lab-s.vercel.app/api/sync-data", {
+//         method: "POST",
+//         headers: { "Content-Type": "application/json" },
+//         body: JSON.stringify({ labId: labId, records: syncPayload }),
+//       });
+//       console.log(`☁️ Sync Success: ${patients.length} patients and ${bookings.length} bookings sent to cloud.`);
+//     } catch (syncErr) {
+//       console.error("Cloud sync failed:", syncErr.message);
+//     }
+//   });
+// }
+// old code 
+// App start hone par safely is_synced column add karega (pehle se hoga toh ignore karega)
+function ensureSyncColumns() {
+  return new Promise((resolve) => {
+    db.serialize(() => {
+      db.run("ALTER TABLE patients ADD COLUMN is_synced INTEGER DEFAULT 0", () => {});
+      db.run("ALTER TABLE bookings ADD COLUMN is_synced INTEGER DEFAULT 0", () => {
+        resolve();
       });
-      console.log(`☁️ Sync Success: ${patients.length} patients and ${bookings.length} bookings sent to cloud.`);
-    } catch (syncErr) {
-      console.error("Cloud sync failed:", syncErr.message);
-    }
+    });
   });
 }
+
+async function syncLocalDataToCloud() {
+  return new Promise((resolve) => {
+    db.get("SELECT value FROM app_config WHERE key = 'lab_id'", async (err, row) => {
+      if (err || !row || !row.value) return resolve();
+      const labId = row.value;
+
+      // 1. Sirf unsynced patients nikalo
+      const getPatients = new Promise((res) => {
+        db.all(
+          "SELECT * FROM patients WHERE is_synced = 0 OR is_synced IS NULL",
+          [],
+          (e, rows) => res(e ? [] : rows)
+        );
+      });
+
+      // 2. Sirf unsynced bookings nikalo
+      const getBookings = new Promise((res) => {
+        db.all(
+          "SELECT * FROM bookings WHERE is_synced = 0 OR is_synced IS NULL",
+          [],
+          (e, rows) => res(e ? [] : rows)
+        );
+      });
+
+      const [patients, bookings] = await Promise.all([getPatients, getBookings]);
+
+      if (patients.length === 0 && bookings.length === 0) {
+        console.log("☁️ All data already synced. Nothing to send.");
+        return resolve();
+      }
+
+      // 3. Payload banao
+      const patientsPayload = patients.map((p) => ({
+        tableName: "patients",
+        localId: p.id,
+        recordData: p,
+      }));
+
+      const bookingsPayload = bookings.map((b) => ({
+        tableName: "bookings",
+        localId: b.id,
+        recordData: b,
+      }));
+
+      const syncPayload = [...patientsPayload, ...bookingsPayload];
+
+      // 4. Cloud par bhejo aur success par is_synced = 1 mark karo
+      try {
+        const response = await fetch("https://lms-backend-lab-s.vercel.app/api/sync-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ labId, records: syncPayload }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server error: ${response.status}`);
+        }
+
+        const markSynced = (table, ids) =>
+          new Promise((res) => {
+            if (ids.length === 0) return res();
+            const placeholders = ids.map(() => "?").join(",");
+            db.run(
+              `UPDATE ${table} SET is_synced = 1 WHERE id IN (${placeholders})`,
+              ids,
+              () => res()
+            );
+          });
+
+        await Promise.all([
+          markSynced("patients", patients.map((p) => p.id)),
+          markSynced("bookings", bookings.map((b) => b.id)),
+        ]);
+
+        console.log(`☁️ Sync Success: ${patients.length} patients and ${bookings.length} bookings sent to cloud.`);
+      } catch (syncErr) {
+        console.error("Cloud sync failed:", syncErr.message);
+      }
+
+      resolve();
+    });
+  });
+}
+
 ipcMain.handle("get-lab-config", () => {
   return new Promise((resolve, reject) => {
     db.all("SELECT * FROM app_config", [], (err, rows) => {
@@ -254,7 +352,7 @@ ipcMain.handle("save-report", async (event, data) => {
     const resultsJSON = JSON.stringify(data.results || data);
 
     // Hum bookings table mein results ko save kar rahe hain
-    const query = `UPDATE bookings SET results = ? WHERE id = ?`;
+    const query = `UPDATE bookings SET results = ?, is_synced = 0 WHERE id = ?`;
 
     db.run(query, [resultsJSON, id], function (err) {
       if (err) {
@@ -762,40 +860,50 @@ ipcMain.handle("restore-from-cloud", async (event, userLimit) => {
         }
 
         // 2️⃣ Download poora hone ke baad usko bulk me SQLite me save karenge (No Hanging)
+   // 2️⃣ Download poora hone ke baad usko bulk me SQLite me save karenge (with is_synced = 1)
         db.serialize(() => {
           db.run("BEGIN TRANSACTION", (beginErr) => {
             if (beginErr) return resolve({ success: false, message: "Failed to start database transaction." });
 
             let successCount = 0;
+            const patientStmt = db.prepare(
+              "INSERT OR REPLACE INTO patients (id, name, age, gender, mobile, is_synced) VALUES (?, ?, ?, ?, ?, 1)"
+            );
+            const bookingStmt = db.prepare(`
+              INSERT OR REPLACE INTO bookings 
+              (id, patient_id, tests, results, totalAmount, discount, paidAmount, balance, bookingDate, doctor, is_synced) 
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            `);
+
             try {
               allRecordsToRestore.forEach((record) => {
                 const table = record.tableName;
                 const r = record.recordData;
 
                 if (table === "patients") {
-                  const stmt = db.prepare("INSERT OR REPLACE INTO patients (id, name, age, gender, mobile) VALUES (?, ?, ?, ?, ?)");
                   const pName = r.name || r.patientName || r.patient_name || "Unknown Patient";
                   const pMobile = r.mobile || r.phone || "0000000000";
-                  stmt.run(r.id, pName, r.age || 0, r.gender || "", pMobile);
-                  stmt.finalize();
+                  patientStmt.run(r.id, pName, r.age || 0, r.gender || "", pMobile);
                   successCount++;
-                } 
-                else if (table === "bookings") {
-                  const stmt = db.prepare(`
-                    INSERT OR REPLACE INTO bookings 
-                    (id, patient_id, tests, results, totalAmount, discount, paidAmount, balance, bookingDate, doctor) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                  `);
-                  stmt.run(
-                    r.id, r.patient_id, r.tests || "", r.results || "",
-                    r.total_amount || r.totalAmount || 0, r.discount || 0,
-                    r.advance || r.paidAmount || 0, r.balance || 0,
-                    r.booking_date || r.bookingDate || "", r.doctor || "SELF"
+                } else if (table === "bookings") {
+                  bookingStmt.run(
+                    r.id,
+                    r.patient_id,
+                    r.tests || "",
+                    r.results || "",
+                    r.total_amount || r.totalAmount || 0,
+                    r.discount || 0,
+                    r.advance || r.paidAmount || 0,
+                    r.balance || 0,
+                    r.booking_date || r.bookingDate || "",
+                    r.doctor || "SELF"
                   );
-                  stmt.finalize();
                   successCount++;
                 }
               });
+
+              patientStmt.finalize();
+              bookingStmt.finalize();
 
               db.run("COMMIT", (commitErr) => {
                 if (commitErr) {
@@ -806,6 +914,8 @@ ipcMain.handle("restore-from-cloud", async (event, userLimit) => {
                 }
               });
             } catch (loopErr) {
+              patientStmt.finalize();
+              bookingStmt.finalize();
               db.run("ROLLBACK");
               resolve({ success: false, message: "Error processing records during restore." });
             }
@@ -848,7 +958,7 @@ ipcMain.handle("save-booking", async (event, data) => {
         if (row) {
           // Agar Naam aur Mobile DONO match karte hain, toh same patient ki age/gender update karke nai booking banao
           db.run(
-            "UPDATE patients SET age = ?, gender = ? WHERE id = ?",
+            "UPDATE patients SET age = ?, gender = ?, is_synced = 0 WHERE id = ?",
             [age, gender, row.id],
             () => {
               insertBooking(row.id);
@@ -943,6 +1053,45 @@ ipcMain.handle("get-patients", () => {
     });
   });
 });
+
+
+// Sign adding and saving
+const getSignaturePath = () => path.join(app.getPath('userData'), 'signatures', 'lab-signature.png');
+ipcMain.handle('save-signature', async (_event, base64Data) => {
+  try {
+    const filePath = getSignaturePath();
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+
+    const cleanBase64 = base64Data.replace(/^data:image\/\w+;base64,/, '');
+    await fs.writeFile(filePath, Buffer.from(cleanBase64, 'base64'));
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// 2. Load Saved Signature (as Data URL for Print & PDF)
+ipcMain.handle('get-signature', async () => {
+  try {
+    const filePath = getSignaturePath();
+    const buffer = await fs.readFile(filePath);
+    return { success: true, dataUrl: `data:image/png;base64,${buffer.toString('base64')}` };
+  } catch {
+    return { success: false, dataUrl: null };
+  }
+});
+
+// 3. Delete Saved Signature
+ipcMain.handle('delete-signature', async () => {
+  try {
+    await fs.unlink(getSignaturePath());
+    return { success: true };
+  } catch {
+    return { success: true };
+  }
+});
+// Sign adding and saving
+
 
 // ==========================================
 // IMPORT OLD DATA (CSV / Excel Migration)
@@ -1068,7 +1217,8 @@ const createWindow = () => {
   });
 };
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await ensureSyncColumns();
   createWindow();
   syncLicenseWithCloud();
   setTimeout(() => syncLocalDataToCloud(), 5000);
