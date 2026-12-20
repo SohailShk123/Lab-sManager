@@ -271,14 +271,27 @@ ipcMain.handle("getConfig", async () => {
 });
 
 // Settings Save Karne Ke Liye
+// ipcMain.handle("saveConfig", async (event, configData) => {
+//   return new Promise((resolve) => {
+//     db.serialize(() => {
+//       const stmt = db.prepare(
+//         "INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)",
+//       );
+//       for (const [key, value] of Object.entries(configData)) {
+//         stmt.run(key, value ? value.toString() : "");
+//       }
+//       stmt.finalize(() => resolve({ success: true }));
+//     });
+//   });
+// });
 ipcMain.handle("saveConfig", async (event, configData) => {
   return new Promise((resolve) => {
     db.serialize(() => {
       const stmt = db.prepare(
-        "INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)",
+        "INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)"
       );
       for (const [key, value] of Object.entries(configData)) {
-        stmt.run(key, value ? value.toString() : "");
+        stmt.run(key, value !== undefined && value !== null ? String(value) : "");
       }
       stmt.finalize(() => resolve({ success: true }));
     });
@@ -1091,6 +1104,45 @@ ipcMain.handle('delete-signature', async () => {
   }
 });
 // Sign adding and saving
+// ==========================================
+// 2ND SIGNATURE (LEFT - LAB TECHNICIAN) 
+// ==========================================
+const getTechSignaturePath = () =>
+  path.join(app.getPath('userData'), 'signatures', 'tech-signature.png');
+
+ipcMain.handle('save-tech-signature', async (_event, base64Data) => {
+  try {
+    const filePath = getTechSignaturePath();
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const cleanBase64 = base64Data.replace(/^data:image\/\w+;base64,/, '');
+    await fs.writeFile(filePath, Buffer.from(cleanBase64, 'base64'));
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('get-tech-signature', async () => {
+  try {
+    const filePath = getTechSignaturePath();
+    const buffer = await fs.readFile(filePath);
+    return {
+      success: true,
+      dataUrl: `data:image/png;base64,${buffer.toString('base64')}`,
+    };
+  } catch {
+    return { success: false, dataUrl: null };
+  }
+});
+
+ipcMain.handle('delete-tech-signature', async () => {
+  try {
+    await fs.unlink(getTechSignaturePath());
+    return { success: true };
+  } catch {
+    return { success: true };
+  }
+});
 
 
 // ==========================================

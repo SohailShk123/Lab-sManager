@@ -7,35 +7,75 @@ import TestParametersTable from '../components/ResultEntryComp/TestParametersTab
 
 export default function ResultEntry({ patient, onBack }) {
   const reg = useResultEntry(patient);
-  
+
   // 👇 State to handle whether we are printing on paper or generating a PDF
-  const [printMode, setPrintMode] = useState('paper'); 
+  const [printMode, setPrintMode] = useState('paper');
 
   // Local Database se Settings save karne ke liye
-  const [printConfig, setPrintConfig] = useState({ marginTop: 32, marginBottom: 10, labName: '', labAddress: '' });
+  const [printConfig, setPrintConfig] = useState({
+    marginTop: 32,
+    marginBottom: 10,
+    labName: "",
+    labAddress: "",
+    phone: "",
+    email: "",
+    showSignature: false,
+    signatoryName: "",
+    signatoryTitle: "",
+    signatureUrl: null,
+    reportTemplate: 'blue',
+    ownerName: '',
+    ownerDegree: '',
+  });
 
   // API Call: Page load hote hi Local DB se margins mangwao
   useEffect(() => {
-    if (window.api && window.api.getConfig) {
-      window.api.getConfig().then(data => {
-        if(data && Object.keys(data).length > 0) {
-          setPrintConfig({
-            marginTop: data.marginTop || 32,
-            marginBottom: data.marginBottom || 10,
-            labName: data.labName || '',
-            labAddress: data.labAddress || '',
-            phone: data.phone || '',    
-            email: data.email || ''     
-          });
+    if (window.api?.getConfig) {
+      window.api.getConfig().then((data) => {
+        if (data && Object.keys(data).length > 0) {
+          setPrintConfig((prev) => ({
+            ...prev,
+            marginTop: data.marginTop !== undefined && data.marginTop !== "" ? Number(data.marginTop) : 32,
+            marginBottom: data.marginBottom !== undefined && data.marginBottom !== "" ? Number(data.marginBottom) : 10,
+            labName: data.labName || "",
+            labAddress: data.labAddress || "",
+            phone: data.phone || "",
+            email: data.email || "",
+            showSignature: data.showSignature === true || data.showSignature === "true",
+            signatoryName: data.signatoryName || "",
+            signatoryTitle: data.signatoryTitle || "",
+            reportTemplate: data.reportTemplate || 'blue',
+            ownerName: data.ownerName || '',
+            ownerDegree: data.ownerDegree || '',
+            // 👇 Left Signature (Yeh 3 lines check karo!)
+            showTechSignature: data.showTechSignature === true || data.showTechSignature === "true",
+            techName: data.techName || "",
+            techTitle: data.techTitle || "",
+          }));
         }
       });
     }
+
+    if (window.api?.getSignature) {
+      window.api.getSignature().then((res) => {
+        if (res?.success && res.dataUrl) {
+          setPrintConfig((prev) => ({ ...prev, signatureUrl: res.dataUrl }));
+        }
+      });
+    }
+    if (api?.getTechSignature) {
+    api.getTechSignature().then((res) => {
+      if (res?.success && res.dataUrl) {
+        setPrintConfig((prev) => ({ ...prev, techSignatureUrl: res.dataUrl }));
+      }
+    });
+  }
   }, []);
 
   // 👇 PDF Download Handler
   const handleDownloadPDF = () => {
     setPrintMode('pdf'); // Pehle mode ko PDF set karo
-    
+
     // React ko DOM update karne ka time dene ke liye setTimeout lagaya hai
     setTimeout(async () => {
       const printElement = document.getElementById('true-print-area');
@@ -57,7 +97,7 @@ export default function ResultEntry({ patient, onBack }) {
   // 👇 Direct Print Handler
   const handleDirectPrint = () => {
     setPrintMode('paper'); // Pehle mode ko paper set karo (B&W, no header)
-    
+
     setTimeout(() => {
       if (reg.handlePrint) {
         reg.handlePrint();
@@ -151,15 +191,15 @@ export default function ResultEntry({ patient, onBack }) {
       {/* True Print Area */}
       <div id="true-print-area">
         {/* 👇 YAHAN MAGIC HAI: 'isDigitalPDF' printMode state ke hisaab se dynamically change hoga */}
-        <ReportTemplateContent 
-          patient={patient} 
-          selectedTests={reg.selectedTests} 
-          testState={reg.testState} 
-          comments={reg.comments} 
-          showQR={reg.showQR} 
-          qrString={reg.qrString} 
-          printConfig={printConfig} 
-          isDigitalPDF={printMode === 'pdf'} 
+        <ReportTemplateContent
+          patient={patient}
+          selectedTests={reg.selectedTests}
+          testState={reg.testState}
+          comments={reg.comments}
+          showQR={reg.showQR}
+          qrString={reg.qrString}
+          printConfig={printConfig}
+          isDigitalPDF={printMode === 'pdf'}
         />
       </div>
     </>

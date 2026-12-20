@@ -24,9 +24,14 @@ const apiBridge = {
   saveConfig: (data) => ipcRenderer.invoke("saveConfig", data),
   checkCloudBackupSize: () => ipcRenderer.invoke("check-cloud-backup-size"),
   restoreFromCloud: (limit) => ipcRenderer.invoke("restore-from-cloud", limit),
-  saveSignature: (base64Data) => ipcRenderer.invoke("save-signature", base64Data),
+  saveSignature: (base64Data) =>
+    ipcRenderer.invoke("save-signature", base64Data),
   getSignature: () => ipcRenderer.invoke("get-signature"),
   deleteSignature: () => ipcRenderer.invoke("delete-signature"),
+  saveTechSignature: (base64Data) =>
+    ipcRenderer.invoke("save-tech-signature", base64Data),
+  getTechSignature: () => ipcRenderer.invoke("get-tech-signature"),
+  deleteTechSignature: () => ipcRenderer.invoke("delete-tech-signature"),
 };
 
 // Dono names se expose karein
