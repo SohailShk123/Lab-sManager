@@ -32,8 +32,11 @@ const apiBridge = {
     ipcRenderer.invoke("save-tech-signature", base64Data),
   getTechSignature: () => ipcRenderer.invoke("get-tech-signature"),
   deleteTechSignature: () => ipcRenderer.invoke("delete-tech-signature"),
+  findPatientsByPhone: (mobile) =>
+    ipcRenderer.invoke("find-patients-by-phone", mobile),
+  getMemberHistory: (patientId) =>
+    ipcRenderer.invoke("get-member-history", patientId),
 };
-
 // Dono names se expose karein
 contextBridge.exposeInMainWorld("api", apiBridge);
 contextBridge.exposeInMainWorld("electronAPI", apiBridge);

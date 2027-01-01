@@ -958,44 +958,46 @@ ipcMain.handle("save-booking", async (event, data) => {
       tests,
     } = data;
 
+    const cleanName = String(patientName || "").trim();
+    const cleanMobile = String(mobile || "").trim();
     const testsData = tests || "[]";
     const balance = (totalAmount || 0) - (discount || 0) - (paidAmount || 0);
 
-    // 👇 YAHAN SMART FIX HAI: Ab app 'mobile' ke sath 'name' bhi match karega
+    // Case-insensitive + extra spaces ignore karke mobile & name match karega
     db.get(
-      "SELECT id FROM patients WHERE mobile = ? AND name = ?",
-      [mobile, patientName],
+      "SELECT id FROM patients WHERE TRIM(mobile) = ? AND LOWER(TRIM(name)) = LOWER(?)",
+      [cleanMobile, cleanName],
       (err, row) => {
         if (err) return resolve({ success: false, error: err.message });
 
         if (row) {
-          // Agar Naam aur Mobile DONO match karte hain, toh same patient ki age/gender update karke nai booking banao
+          // Same patient mila -> age/gender update + is_synced = 0
           db.run(
             "UPDATE patients SET age = ?, gender = ?, is_synced = 0 WHERE id = ?",
             [age, gender, row.id],
-            () => {
+            (updateErr) => {
+              if (updateErr) return resolve({ success: false, error: updateErr.message });
               insertBooking(row.id);
-            },
+            }
           );
         } else {
-          // Agar Mobile same hai lekin Naam alag hai (jaise family member), ya bilkul naya number hai, toh naya patient banao
+          // Naya patient ya same mobile par naya family member -> new row insert
           db.run(
             "INSERT INTO patients (name, mobile, age, gender) VALUES (?, ?, ?, ?)",
-            [patientName, mobile, age, gender],
+            [cleanName, cleanMobile, age, gender],
             function (err2) {
               if (err2) return resolve({ success: false, error: err2.message });
-              insertBooking(this.lastID); // Naye family member ki ID use karo
-            },
+              insertBooking(this.lastID);
+            }
           );
         }
-      },
+      }
     );
 
-    // Booking Insert karne ka function
     function insertBooking(patientId) {
       db.run(
         `INSERT INTO bookings (patient_id, bookingDate, doctor, tests, totalAmount, discount, paidAmount, balance) 
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           patientId,
           bookingDate,
@@ -1008,10 +1010,54 @@ ipcMain.handle("save-booking", async (event, data) => {
         ],
         function (err3) {
           if (err3) resolve({ success: false, error: err3.message });
-          else resolve({ success: true, bookingId: this.lastID });
-        },
+          else resolve({ success: true, bookingId: this.lastID, patientId });
+        }
       );
     }
+  });
+});
+
+// 1. Mobile number se saare linked family members (+ unka last doctor) fetch karna
+ipcMain.handle("find-patients-by-phone", async (event, mobile) => {
+  return new Promise((resolve) => {
+    const cleanMobile = String(mobile || "").trim();
+    if (cleanMobile.length < 10) {
+      return resolve({ success: true, patients: [] });
+    }
+
+    db.all(
+      `SELECT 
+         p.id, p.name, p.mobile, p.age, p.gender,
+         (SELECT b.doctor FROM bookings b WHERE b.patient_id = p.id ORDER BY b.id DESC LIMIT 1) AS lastDoctor
+       FROM patients p
+       WHERE TRIM(p.mobile) = ?
+       ORDER BY p.id DESC`,
+      [cleanMobile],
+      (err, rows) => {
+        if (err) return resolve({ success: false, patients: [], error: err.message });
+        resolve({ success: true, patients: rows || [] });
+      }
+    );
+  });
+});
+
+// 2. Selected patient ki saari purani bookings / reports history lana
+ipcMain.handle("get-member-history", async (event, patientId) => {
+  return new Promise((resolve) => {
+    if (!patientId) return resolve({ success: true, history: [] });
+
+    db.all(
+      `SELECT b.*, p.name AS patientName, p.mobile, p.age, p.gender
+       FROM bookings b
+       JOIN patients p ON b.patient_id = p.id
+       WHERE b.patient_id = ?
+       ORDER BY b.id DESC`,
+      [patientId],
+      (err, rows) => {
+        if (err) return resolve({ success: false, history: [], error: err.message });
+        resolve({ success: true, history: rows || [] });
+      }
+    );
   });
 });
 
@@ -1144,6 +1190,49 @@ ipcMain.handle('delete-tech-signature', async () => {
   }
 });
 
+// auto fill Mobile number se saare linked family members (+ unka last doctor) fetch karna
+// ipcMain.handle("find-patients-by-phone", async (event, mobile) => {
+//   return new Promise((resolve) => {
+//     const cleanMobile = String(mobile || "").trim();
+//     if (cleanMobile.length < 10) {
+//       return resolve({ success: true, patients: [] });
+//     }
+
+//     db.all(
+//       `SELECT 
+//          p.id, p.name, p.mobile, p.age, p.gender,
+//          (SELECT b.doctor FROM bookings b WHERE b.patient_id = p.id ORDER BY b.id DESC LIMIT 1) AS lastDoctor
+//        FROM patients p
+//        WHERE p.mobile = ?
+//        ORDER BY p.id DESC`,
+//       [cleanMobile],
+//       (err, rows) => {
+//         if (err) return resolve({ success: false, patients: [], error: err.message });
+//         resolve({ success: true, patients: rows || [] });
+//       }
+//     );
+//   });
+// });
+
+// 2. Selected patient ki saari purani bookings / reports history lana
+// ipcMain.handle("get-member-history", async (event, patientId) => {
+//   return new Promise((resolve) => {
+//     if (!patientId) return resolve({ success: true, history: [] });
+
+//     db.all(
+//       `SELECT b.*, p.name AS patientName, p.mobile, p.age, p.gender
+//        FROM bookings b
+//        JOIN patients p ON b.patient_id = p.id
+//        WHERE b.patient_id = ?
+//        ORDER BY b.id DESC`,
+//       [patientId],
+//       (err, rows) => {
+//         if (err) return resolve({ success: false, history: [], error: err.message });
+//         resolve({ success: true, history: rows || [] });
+//       }
+//     );
+//   });
+// });
 
 // ==========================================
 // IMPORT OLD DATA (CSV / Excel Migration)
