@@ -1,26 +1,30 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from "react";
 
 export function useRegistration() {
   const [formData, setFormData] = useState({
-    bookingDate: new Date().toISOString().split('T')[0],
-    patientName: '',
-    age: '',
-    gender: 'Male',
-    doctor: 'SELF',
+    bookingDate: new Date().toISOString().split("T")[0],
+    patientName: "",
+    age: "",
+    gender: "Male",
+    doctor: "SELF",
     totalAmount: 0,
     discount: 0,
     paidAmount: 0,
-    mobile: ''
+    mobile: "",
   });
 
   const [availableTests, setAvailableTests] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedTests, setSelectedTests] = useState([]);
   const [lastBookingId, setLastBookingId] = useState(null);
   const [doctorList, setDoctorList] = useState([]);
   const [isDoctorModalOpen, setIsDoctorModalOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [mobile, setMobile] = useState('');
+  const [mobile, setMobile] = useState("");
+  const [matchedPatients, setMatchedPatients] = useState([]);
+  const [selectedPatientId, setSelectedPatientId] = useState(null);
+  const [patientHistory, setPatientHistory] = useState([]);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
   const nameRef = useRef(null);
   const api = window.electronAPI || window.api;
@@ -51,20 +55,37 @@ export function useRegistration() {
     loadDoctors();
     if (nameRef.current) nameRef.current.focus();
   }, []);
-
   useEffect(() => {
-    const total = selectedTests.reduce((sum, t) => sum + Number(t.cost || 0), 0);
+    const api = window.electronAPI || window.api;
+    const digits = String(formData.mobile || "").replace(/\D/g, "");
+
+    if (digits.length === 10 && api?.findPatientsByPhone) {
+      api.findPatientsByPhone(digits).then((res) => {
+        if (res?.success) {
+          setMatchedPatients(res.patients || []);
+        }
+      });
+    } else {
+      setMatchedPatients([]);
+      setSelectedPatientId(null);
+    }
+  }, [formData.mobile]);
+  useEffect(() => {
+    const total = selectedTests.reduce(
+      (sum, t) => sum + Number(t.cost || 0),
+      0,
+    );
     setFormData((prev) => ({
       ...prev,
       totalAmount: total,
-      paidAmount: Math.max(0, total - Number(prev.discount || 0))
+      paidAmount: Math.max(0, total - Number(prev.discount || 0)),
     }));
   }, [selectedTests, formData.discount]);
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === "Enter") {
       e.preventDefault();
-      const elements = Array.from(document.querySelectorAll('.fast-field'));
+      const elements = Array.from(document.querySelectorAll(".fast-field"));
       const idx = elements.indexOf(e.target);
       if (idx !== -1 && idx + 1 < elements.length) {
         elements[idx + 1].focus();
@@ -80,10 +101,12 @@ export function useRegistration() {
 
   const addTest = (test) => {
     const exists = selectedTests.some(
-      (t) => (t.id && t.id === test.id) || t.name.toUpperCase() === test.name.toUpperCase()
+      (t) =>
+        (t.id && t.id === test.id) ||
+        t.name.toUpperCase() === test.name.toUpperCase(),
     );
     if (!exists) setSelectedTests((prev) => [...prev, test]);
-    setSearchQuery('');
+    setSearchQuery("");
   };
 
   const removeTest = (index) => {
@@ -93,20 +116,22 @@ export function useRegistration() {
   const resetForm = () => {
     setSelectedTests([]);
     setLastBookingId(null);
+    setMatchedPatients([]);
+    setSelectedPatientId(null);
     setFormData({
-      bookingDate: new Date().toISOString().split('T')[0],
-      patientName: '',
-      age: '',
-      gender: 'Male',
-      doctor: 'SELF',
+      bookingDate: new Date().toISOString().split("T")[0],
+      patientName: "",
+      age: "",
+      gender: "Male",
+      doctor: "SELF",
       totalAmount: 0,
       discount: 0,
       paidAmount: 0,
-      mobile: ''
+      mobile: "",
     });
     if (nameRef.current) nameRef.current.focus();
   };
-const saveBookingToDB = async () => {
+  const saveBookingToDB = async () => {
     if (!formData.patientName.trim()) {
       alert("Please enter Patient Name!");
       return null;
@@ -118,12 +143,12 @@ const saveBookingToDB = async () => {
     try {
       // 👇 FIX YAHAN HAI: tests field strictly JSON.stringify() me bheji jayegi
       const testNamesArray = selectedTests.map((t) => t.name.toUpperCase());
-      
+
       const payload = {
         ...formData,
-        tests: JSON.stringify(testNamesArray) // 👈 Database isko string/array samajh kar save karega
+        tests: JSON.stringify(testNamesArray), // 👈 Database isko string/array samajh kar save karega
       };
-      
+
       if (api?.saveBooking) {
         const res = await api.saveBooking(payload);
         if (res?.success) {
@@ -141,8 +166,43 @@ const saveBookingToDB = async () => {
       return null;
     }
   };
+  // Kisi family member chip par click karne par form auto-fill karega
+  const selectFamilyMember = (member) => {
+    setSelectedPatientId(member.id);
+    setFormData((prev) => ({
+      ...prev,
+      patientName: member.name || "",
+      age: member.age || "",
+      gender: member.gender || "Male",
+      doctor: member.lastDoctor || prev.doctor,
+    }));
+  };
 
-  const balance = formData.totalAmount - (Number(formData.discount) || 0) - (Number(formData.paidAmount) || 0);
+  // "+ New Member" ya "Clear" dabane par sirf member details khali karega (mobile wahi rahega)
+  const clearSelectedMember = () => {
+    setSelectedPatientId(null);
+    setFormData((prev) => ({
+      ...prev,
+      patientName: "",
+      age: "",
+      gender: "Male",
+    }));
+  };
+
+  // "Past Reports" button dabane par history fetch karke modal kholega
+  const openPatientHistory = async () => {
+    const api = window.electronAPI || window.api;
+    if (!selectedPatientId || !api?.getMemberHistory) return;
+    const res = await api.getMemberHistory(selectedPatientId);
+    if (res?.success) {
+      setPatientHistory(res.history || []);
+      setIsHistoryModalOpen(true);
+    }
+  };
+  const balance =
+    formData.totalAmount -
+    (Number(formData.discount) || 0) -
+    (Number(formData.paidAmount) || 0);
 
   return {
     formData,
@@ -165,6 +225,14 @@ const saveBookingToDB = async () => {
     removeTest,
     loadDoctors,
     resetForm,
-    saveBookingToDB
+    saveBookingToDB,
+    matchedPatients,
+    selectedPatientId,
+    selectFamilyMember,
+    clearSelectedMember,
+    openPatientHistory,
+    patientHistory,
+    isHistoryModalOpen,
+    setIsHistoryModalOpen,
   };
 }

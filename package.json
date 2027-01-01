@@ -1,7 +1,7 @@
 {
-  "name": "patho-app",
-  "productName": "patho-app",
-  "version": "1.1.0",
+  "name": "LabAssist",
+  "productName": "LabAssist",
+  "version": "1.1.1",
   "private": true,
   "description": "My Electron application description",
   "keywords": [],

@@ -39,6 +39,10 @@ export default function RegistrationForm() {
           doctorList={reg.doctorList}
           setIsDoctorModalOpen={reg.setIsDoctorModalOpen}
           nameRef={reg.nameRef}
+          matchedPatients={reg.matchedPatients}
+          selectFamilyMember={reg.selectFamilyMember}
+          clearSelectedMember={reg.clearSelectedMember}
+          openPatientHistory={reg.openPatientHistory}
         />
 
         <TestSelectionSection
@@ -71,6 +75,69 @@ export default function RegistrationForm() {
       <DoctorMasterModal isOpen={reg.isDoctorModalOpen} onClose={() => reg.setIsDoctorModalOpen(false)} onDoctorSelected={() => reg.loadDoctors()} />
       <InvoicePreviewModal isOpen={reg.isPreviewOpen} onClose={() => reg.setIsPreviewOpen(false)} onPrint={handlePrint} formData={reg.formData} selectedTests={reg.selectedTests} balance={reg.balance} />
       <PrintInvoice formData={reg.formData} selectedTests={reg.selectedTests} balance={reg.balance} lastBookingId={reg.lastBookingId} />
+      {reg.isHistoryModalOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 print:hidden">
+          <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
+            <div className="flex justify-between items-center px-5 py-3.5 border-b bg-slate-50">
+              <div>
+                <h3 className="font-bold text-base text-slate-800">
+                  📜 Past Reports — {reg.formData.patientName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Total Previous Visits: {reg.patientHistory.length}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => reg.setIsHistoryModalOpen(false)}
+                className="text-slate-500 hover:text-black font-bold text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+              {reg.patientHistory.length === 0 ? (
+                <p className="text-center text-slate-500 text-sm py-8">
+                  No previous reports found.
+                </p>
+              ) : (
+                reg.patientHistory.map((item) => {
+                  let testsList = [];
+                  try {
+                    testsList = Array.isArray(item.tests)
+                      ? item.tests
+                      : JSON.parse(item.tests || '[]');
+                  } catch {
+                    testsList = [];
+                  }
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 border rounded-lg flex items-center justify-between hover:bg-slate-50"
+                    >
+                      <div>
+                        <p className="font-bold text-sm text-slate-800">
+                          Booking #{item.id} —{' '}
+                          <span className="text-blue-700">{item.bookingDate}</span>
+                        </p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Doctor: {item.doctor || 'SELF'} • Tests:{' '}
+                          {testsList.length > 0 ? testsList.join(', ') : 'N/A'}
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded bg-slate-100 text-slate-700 shrink-0">
+                        ₹{item.totalAmount || 0}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
